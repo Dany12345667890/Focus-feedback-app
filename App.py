@@ -4,33 +4,227 @@ import pandas as pd
 from datetime import datetime, timedelta
 from modules.data_handler import save_entry, load_data
 from modules.ai_engine import ai_feedback
-from modules.analysis import prepare_analysis_data
-from modules.visualizations import render_all_visuals
+from modules.analysis import prepare_analysis_data, safe_to_datetime
+from modules.visualizations import (
+    render_all_visuals, 
+    plot_focus_score_trend,
+    plot_task_breakdown,
+    plot_weekly_focus,
+    plot_best_time_3d
+)
+# =========================
+# PAGE CONFIG
+# =========================
 
-# Set page title and layout
-st.set_page_config(page_title="Ffl 3.0",page_icon="logo.png", layout="wide")
+st.set_page_config(
+    page_title="FFL Dashboard",
+    page_icon="logo.png",
+    layout="wide"
+)
 
-# Title
-st.title("🔥 Focus Feedback Loop 3.0")
-st.write("Track. Analyze. Improve with AI insights")
+# =========================
+# CUSTOM CSS
+# =========================
+
+st.markdown("""
+<style>
+
+/* MAIN BACKGROUND */
+.stApp {
+    background-color: #0E1117;
+    color: white;
+}
+
+/* SIDEBAR */
+section[data-testid="stSidebar"] {
+    background-color: #111827;
+    padding-top: 2rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+}
+
+/* HEADINGS */
+h1, h2, h3, h4 {
+    color: white;
+}
+
+/* METRIC CARDS */
+div[data-testid="metric-container"] {
+    background-color: #1C1F26;
+    border: 1px solid #2D3748;
+    padding: 20px;
+    border-radius: 15px;
+}
+
+/* BUTTONS */
+.stButton>button {
+    width: 100%;
+    border-radius: 10px;
+    height: 3em;
+    background-color: #00ADB5;
+    color: white;
+    border: none;
+}
+
+/* RADIO BUTTON TEXT */
+.stRadio label {
+    color: white !important;
+}
+
+/* TEXT */
+html, body, [class*="css"] {
+    color: white;
+}
+
+/* REMOVE TOP SPACE */
+.block-container {
+    padding-top: 1rem;
+}
+
+/* CUSTOM BOX */
+.custom-box {
+    background-color: #1C1F26;
+    padding: 20px;
+    border-radius: 15px;
+    border: 1px solid #2D3748;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+# =========================
+# HEADER
+# =========================
+
+col1, col2 = st.columns([1,5])
+
+with col1:
+    st.image("logo.png", width=600)
+
+with col2:
+    st.markdown("")
+    st.markdown("")
+    st.title("Focus Feedback Loop")
+    st.caption("Track your focus. Analyze patterns. Improve daily.")
+
+st.markdown("<br>", unsafe_allow_html=True)
+
+
+# Sidebar Navigation
+with st.sidebar:
+    st.image("logo.png", width=200)
+
+    st.title("FFL")
+
+    st.caption("Focus Feedback loop")
+
+
+    st.markdown("---")
+    
+    page = st.radio(
+        "Navigation",
+        [
+            "📊 Dashboard",
+            "📝 Log Session",
+            "🕛 Live Timer",
+            "📈 Analytics",
+            "📜 History"
+        ],
+        label_visibility="collapsed"
+    )
+    
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    st.markdown("""
+    <div class="custom-box">
+        <h4>🔥 Current Streak</h4>
+        <h2>7 Days</h2>
+        <p>Keep pushing.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    dark_mode = st.toggle("Dark Mode", value=True)
 
 
 
-tab1, tab2, tab3, tab4 = st.tabs(["📝 Log Session","🕛Live Focus","📊 Analytics","📜 History"])
 
 # ========================
-# TAB 1 — LOG SESSION
+# PAGE ROUTING
 # ========================
-
-with tab1:
+if page == "📊 Dashboard":
+    st.title("Dashboard")
+    st.write("View focus, improve with AI insights")
+    
+    # Load all data
+    analysis_data = prepare_analysis_data()
+    today_metrics = analysis_data["today_metrics"]
+    
+    # Metric cards
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        focus_change_str = f"{'+' if today_metrics['focus_vs_yesterday'] > 0 else ''}{today_metrics['focus_vs_yesterday']}%"
+        st.metric(
+            "Focus Score",
+            f"{today_metrics['focus_score']}/100",
+            focus_change_str if today_metrics['focus_vs_yesterday'] != 0 else "No change"
+        )
+    
+    with col2:
+        sessions_change_str = f"{'+' if today_metrics['sessions_vs_yesterday'] > 0 else ''}{today_metrics['sessions_vs_yesterday']}"
+        st.metric(
+            "Focus Sessions",
+            today_metrics['sessions_today'],
+            sessions_change_str if today_metrics['sessions_vs_yesterday'] != 0 else "No change"
+        )
+    
+    with col3:
+        hours = int(today_metrics['productive_time'] // 60)
+        mins = int(today_metrics['productive_time'] % 60)
+        st.metric("Productive Time", f"{hours}h {mins}m")
+    
+    with col4:
+        st.metric("Tasks Completed", today_metrics['tasks_completed'])
+    
+    st.divider()
+    
+    # Focus trend chart
+    col_chart1, col_chart2 = st.columns([2, 1])
+    
+    with col_chart1:
+        st.subheader("Focus Score Over Time")
+        try:
+            plot_focus_score_trend(analysis_data["focus_trend"])
+        except Exception as e:
+            st.info("No focus data yet - log a session to see trends")
+    
+    with col_chart2:
+        st.subheader("Today's Summary")
+        recent = analysis_data["recent_sessions"]
+        if not recent.empty and len(recent) > 0:
+            st.write("#### Recent Sessions")
+            try:
+                for idx, row in recent.head(3).iterrows():
+                    time_str = str(row['Start_Time'])[:5] if pd.notna(row['Start_Time']) else "N/A"
+                    duration_str = f"{int(row['Duration(mins)'])}" if pd.notna(row['Duration(mins)']) else "0"
+                    focus_level = int(row['Focus_Level']) if pd.notna(row['Focus_Level']) else 0
+                    st.write(f"**{row['Task']}**")
+                    st.caption(f"{time_str} • {duration_str}min • {focus_level}/10")
+            except Exception as e:
+                st.info("No sessions today yet")
+        else:
+            st.info("No sessions today yet")
+    
+    st.divider()
+elif page == "📝 Log Session":
     st.header("📩 Log a Focus Session")
 
     # Task input
     task = st.text_input("**Task**", placeholder="What are you working on?")
 
-    # -------------------------------
-    # SESSION STATE FOR TIMES
-    # -------------------------------
+    # Session state for persistent times
     if "start_time" not in st.session_state:
         st.session_state.start_time = datetime.now().time()
 
@@ -38,9 +232,6 @@ with tab1:
         st.session_state.end_time = (datetime.combine(datetime.today(), st.session_state.start_time)
                                      + timedelta(hours=1)).time()
 
-    # -------------------------------
-    # TIME INPUTS (NOW THEY PERSIST)
-    # -------------------------------
     col1, col2 = st.columns(2)
 
     with col1:
@@ -57,17 +248,12 @@ with tab1:
             key="end_time_input"
         )
 
-    # Update session state so values remain persistent
     st.session_state.start_time = start_time
     st.session_state.end_time = end_time
 
-    # -------------------------------
-    # DURATION CALC
-    # -------------------------------
+    # Duration calculation
     start_dt = datetime.combine(datetime.today(), start_time)
     end_dt = datetime.combine(datetime.today(), end_time)
-
-
     duration = (end_dt - start_dt).total_seconds() / 60
 
     if duration < 0:
@@ -80,7 +266,7 @@ with tab1:
     focus_level = st.slider("**Focus Level (1-10)**", 1, 10)
 
     # Notes
-    notes = st.text_area("**Notes(Optional)**", placeholder="How did the session go?")
+    notes = st.text_area("**Notes (Optional)**", placeholder="How did the session go?")
 
     # Save entry
     if st.button("Save Entry"):
@@ -96,12 +282,12 @@ with tab1:
                 st.subheader("🤖 AI Feedback")
                 st.write(feedback)
             except Exception as e:
-                st.info("AI feedback unavailable right now. Your internet is unstable. Your session was saved succesfully")
+                st.info("AI feedback unavailable right now. Your internet may be unstable. Your session was saved successfully")
 
 # ========================
 # TAB 2 — LIVE FOCUS TIMER
 # ========================
-with tab2:
+elif page == "🕛 Live Timer":
     st.header("⏱️ Live Focus Timer")
     
     # Initialize session state for timer
@@ -277,84 +463,70 @@ with tab2:
         st.rerun()
 
 # ========================
-# TAB 3 — ANALYTICS
+# PAGE 4 — ANALYTICS
 # ========================
-with tab3:
+elif page == "📈 Analytics":
     st.header("📊 Analytics Dashboard")
-    data = load_data()
+    
+    analysis_data = prepare_analysis_data()
+    data = analysis_data["df"]
+    basic_stats = analysis_data["basic_stats"]
     
     if data.empty:
         st.info("No data available yet. Log a session to see analytics.")
     else:
-        # Key metrics
+        # Overview metrics
         col1, col2, col3, col4 = st.columns(4)
         
-        total_sessions = len(data)
-        total_mins = data["Duration(mins)"].sum()
-        avg_focus = data["Focus_Level"].mean()
-        best_focus = data["Focus_Level"].max()
-        
         with col1:
-            st.metric("Total Sessions", int(total_sessions))
+            st.metric("Total Sessions", int(basic_stats["total_sessions"]))
         with col2:
-            st.metric("Total Focus Time", f"{int(total_mins)} min")
+            total_mins = int(data["Duration(mins)"].sum())
+            st.metric("Total Focus Time", f"{total_mins} min")
         with col3:
-            st.metric("Avg Focus Level", f"{avg_focus:.1f}/10")
+            st.metric("Avg Focus Level", f"{basic_stats['avg_focus']:.1f}/10")
         with col4:
-            st.metric("Best Session", f"{int(best_focus)}/10")
+            best_focus = int(data["Focus_Level"].max())
+            st.metric("Best Session", f"{best_focus}/10")
         
         st.divider()
         
-        # Charts
+        # Charts - DELEGATED TO VISUALIZATION MODULE
         col_chart1, col_chart2 = st.columns(2)
         
         with col_chart1:
-            st.subheader("📈 Focus Level per Day")
-            try:
-                chart_data = data.sort_values("Date").copy()
-                st.line_chart(chart_data.set_index("Date")["Focus_Level"])
-            except Exception as e:
-                st.warning(f"Could not render chart: {e}")
+            st.subheader("📈 Focus Trend")
+            plot_focus_score_trend(analysis_data["focus_trend"])
         
         with col_chart2:
-            st.subheader("Duration vs Focus Level")
-            try:
-                st.scatter_chart(data["Duration(mins)"])
-            except Exception as e:
-                st.warning(f"Could not render chart: {e}")
+            st.subheader("🧩 Task Breakdown")
+            plot_task_breakdown(data)
         
         st.divider()
         
-        # Two more visualizations
         col_chart3, col_chart4 = st.columns(2)
         
         with col_chart3:
-            st.subheader("🎯 Average Focus Level Per Task")
-            try:
-                task_counts = data["Task"].value_counts()
-                st.bar_chart(task_counts)
-            except Exception as e:
-                st.warning(f"Could not render chart: {e}")
+            st.subheader("📅 Weekly Summary")
+            plot_weekly_focus(data)
         
         with col_chart4:
-            st.subheader("⏰ Best Time of Day")
-            try:
-                data_time = data.copy()
-                data_time["Hour"] = pd.to_datetime(data_time["Start_Time"], format="%H:%M:%S", errors="coerce").dt.hour
-                hourly_focus = data_time.groupby("Hour")["Focus_Level"].mean()
-                st.bar_chart(hourly_focus)
-            except Exception as e:
-                st.warning(f"Could not render chart: {e}")
+            st.subheader("🕛 Best Time of Day")
+            plot_best_time_3d(data)
 
-with tab4:
+# ========================
+# PAGE 5 — SESSION HISTORY
+# ========================
+elif page == "📜 History":
     st.header("📜 Session History")
-    df_all = load_data()
-    if df_all.empty:
+    data = load_data()
+    
+    if data.empty:
         st.info("No sessions logged yet.")
     else:
-        # Show the most recent entries first
-        try:
-            df_all_sorted = df_all.sort_values(by="Date", ascending=False)
-        except Exception:
-            df_all_sorted = df_all
-        st.dataframe(df_all_sorted, use_container_width=True)
+        # Sort by date descending (most recent first)
+        data_sorted = data.copy()
+        data_sorted["Date"] = safe_to_datetime(data_sorted["Date"])
+        data_sorted = data_sorted.sort_values(by="Date", ascending=False)
+        
+        st.dataframe(data_sorted, use_container_width=True)

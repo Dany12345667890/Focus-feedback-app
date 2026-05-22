@@ -9,3 +9,5 @@ Date,Start_Time,End_Time,Duration(mins),Focus_Level,Task,Notes
 5/15/2026,11:30:00,15:00:00,210.0,8,Reading,I read well
 2026-05-17,19:05:23.505524,19:35:11.505534,29.8,9,Reading,Timer-based session
 2026-05-19,17:00:00,18:00:00,60.0,7,Reading,I  was focused
+2026-05-21,13:47:00,15:00:00,73.0,7,Python coding,read well
+2026-05-22,18:00:00,22:15:00,255.0,3,Reading,Was not focused during the session
